@@ -37,6 +37,8 @@ const VOLUME_STEP_MAX_PERCENT: f32 = 50.0;
 const LYRICS_OFFSET_STEP_MS: f32 = 50.0;
 
 pub struct PlaybackSettings {
+    proxy_url: Entity<InputState>,
+    last_proxy_url: String,
     artwork: Entity<SchemaForm>,
     artwork_settings: Entity<Query<Vec<FieldSpec>>>,
     output_devices: Entity<Query<Vec<api::OutputDevice>>>,
@@ -55,7 +57,14 @@ pub struct PlaybackSettings {
 impl PlaybackSettings {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let config = ConfigModel::global(cx);
-        let (crossfade_seconds, volume_step, lyrics_offset_ms, gain, initial_log_url) = {
+        let (
+            crossfade_seconds,
+            volume_step,
+            lyrics_offset_ms,
+            gain,
+            initial_log_url,
+            initial_proxy_url,
+        ) = {
             let current = config.read(cx).config();
             (
                 current.playback.crossfade_seconds,
@@ -63,12 +72,18 @@ impl PlaybackSettings {
                 current.lyrics.lyrics_offset_ms,
                 current.playback.replay_gain,
                 current.system.log_collection_url.clone(),
+                current.system.proxy_url.clone(),
             )
         };
         let log_collection_url = cx.new(|cx| {
             let mut input =
                 InputState::new(window, cx).placeholder(config::DEFAULT_LOG_COLLECTION_URL);
             input.set_value(initial_log_url.clone(), window, cx);
+            input
+        });
+        let proxy_url = cx.new(|cx| {
+            let mut input = InputState::new(window, cx).placeholder("socks5h://127.0.0.1:1080");
+            input.set_value(initial_proxy_url.clone(), window, cx);
             input
         });
         let crossfade =
@@ -159,8 +174,15 @@ impl PlaybackSettings {
             fallback_gain,
             log_collection_url,
             last_log_url: initial_log_url,
+            proxy_url,
+            last_proxy_url: initial_proxy_url,
             _subscriptions: subscriptions,
         }
+    }
+
+    fn save_proxy_url(&mut self, cx: &mut Context<Self>) {
+        let value = self.proxy_url.read(cx).value().trim().to_string();
+        ConfigModel::edit(cx, SettingsEdit::System(SystemEdit::ProxyUrl(value)));
     }
 
     fn save_log_collection_url(&mut self, cx: &mut Context<Self>) {
@@ -179,7 +201,7 @@ impl PlaybackSettings {
     /// Follow the config, so a daemon-side change or a managed file moves the sliders too.
     fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let model = ConfigModel::global(cx);
-        let (crossfade, volume, offset, gain, log_url) = {
+        let (crossfade, volume, offset, gain, log_url, proxy_url) = {
             let config = model.read(cx).config();
             (
                 config.playback.crossfade_seconds as f32,
@@ -187,6 +209,7 @@ impl PlaybackSettings {
                 config.lyrics.lyrics_offset_ms as f32,
                 config.playback.replay_gain,
                 config.system.log_collection_url.clone(),
+                config.system.proxy_url.clone(),
             )
         };
         set_slider(&self.crossfade, crossfade, window, cx);
@@ -198,6 +221,11 @@ impl PlaybackSettings {
             self.last_log_url = log_url.clone();
             self.log_collection_url
                 .update(cx, |input, cx| input.set_value(log_url, window, cx));
+        }
+        if proxy_url != self.last_proxy_url {
+            self.last_proxy_url = proxy_url.clone();
+            self.proxy_url
+                .update(cx, |input, cx| input.set_value(proxy_url, window, cx));
         }
         cx.notify();
     }
@@ -672,6 +700,35 @@ impl PlaybackSettings {
     fn tools(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let cfg = ConfigModel::global(cx).read(cx);
         let system = cfg.config().system.clone();
+        let proxy_locked = cfg.is_locked("proxy_url");
+        let proxy_row = SettingRow::new(t("proxy_url"))
+            .bind("proxy_url", cx)
+            .description(t("proxy_url_description"))
+            .stacked()
+            .control(
+                h_flex()
+                    .w_full()
+                    .gap_2()
+                    .items_center()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(Input::new(&self.proxy_url).disabled(proxy_locked)),
+                    )
+                    .child(components::phone::touch_height(
+                        Button::new("save-proxy-url")
+                            .custom(style::soft_button(cx.theme().foreground, cx))
+                            .small()
+                            .disabled(proxy_locked)
+                            .label(t("save"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.save_proxy_url(cx);
+                            })),
+                        cx,
+                    )),
+            )
+            .shown(cx);
         let url_locked = cfg.is_locked("log_collection_url");
         let log_collection_row = toggle_row(
             "log_collection_enabled",
@@ -722,22 +779,28 @@ impl PlaybackSettings {
         .description(t("enable_tracing_description"))
         .shown(cx);
         let warn = tracing_row.is_some();
-        section(t("logs"))
-            .children(log_collection_row)
-            .children(log_url_row)
-            .children(tracing_row)
-            .when(warn, |section| {
-                section.child(
-                    gutter(div().pb_3(), cx).child(
-                        Callout::new(t("tracing_warning"))
-                            .tone(CalloutTone::Warning)
-                            .icon(icons::WARNING),
-                    ),
-                )
-            })
-            .when(!cfg!(target_os = "android"), |section| {
-                section.children(logs::rows(cx))
-            })
+        v_flex()
+            .w_full()
+            .gap_4()
+            .child(section(t("network")).children(proxy_row))
+            .child(
+                section(t("logs"))
+                    .children(log_collection_row)
+                    .children(log_url_row)
+                    .children(tracing_row)
+                    .when(warn, |section| {
+                        section.child(
+                            gutter(div().pb_3(), cx).child(
+                                Callout::new(t("tracing_warning"))
+                                    .tone(CalloutTone::Warning)
+                                    .icon(icons::WARNING),
+                            ),
+                        )
+                    })
+                    .when(!cfg!(target_os = "android"), |section| {
+                        section.children(logs::rows(cx))
+                    }),
+            )
     }
 }
 

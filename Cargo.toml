@@ -76,6 +76,7 @@ reqwest = { version = "0.13", default-features = false, features = [
   "brotli",
   "query",
   "form",
+  "socks",
 ] }
 rand = "0.10"
 directories = "6.0"

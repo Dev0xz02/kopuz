@@ -57,9 +57,9 @@ pub async fn music_search_tracks(
 ) -> Result<Vec<Track>, SourceError> {
     let http = super::innertube::http_client();
     let (top, songs, videos) = tokio::join!(
-        do_search(http, query, None, cookies),
-        do_search(http, query, Some(SONGS_FILTER), cookies),
-        do_search(http, query, Some(VIDEOS_FILTER), cookies),
+        do_search(&http, query, None, cookies),
+        do_search(&http, query, Some(SONGS_FILTER), cookies),
+        do_search(&http, query, Some(VIDEOS_FILTER), cookies),
     );
 
     let top = top?;

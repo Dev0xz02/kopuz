@@ -2217,6 +2217,7 @@ message EditConfigRequest {
 // One change to one setting; a scalar's case keeps its Config field number.
 message ConfigEdit {
   oneof edit {
+    string proxy_url = 100;
     float volume_scroll_step = 40;
     uint32 crossfade_seconds = 41;
     bool smart_crossfade = 93;
@@ -2420,6 +2421,7 @@ enum SettingKey {
   SETTING_KEY_HUB_PUBLIC_REMOTE_CONTROL_ENABLED = 97;
   SETTING_KEY_LOG_COLLECTION_ENABLED = 98;
   SETTING_KEY_LOG_COLLECTION_URL = 99;
+  SETTING_KEY_PROXY_URL = 100;
 }
 
 message GetFrontendPrefsRequest {
@@ -2761,6 +2763,7 @@ message Config {
   // Absent means the user has not chosen yet (disabled until opted in).
   optional bool log_collection_enabled = 98;
   optional string log_collection_url = 99;
+  optional string proxy_url = 100;
 }
 
 message DownloaderOptions {

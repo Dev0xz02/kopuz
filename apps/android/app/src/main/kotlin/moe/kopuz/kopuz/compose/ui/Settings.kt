@@ -66,6 +66,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -81,6 +82,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.Locale
 import kopuz.v1.KopuzOuterClass.ConfigEdit
 import kopuz.v1.KopuzOuterClass.ConfigView
+import kopuz.v1.KopuzOuterClass.EditOutcome
 import kopuz.v1.KopuzOuterClass.JobKind
 import kopuz.v1.KopuzOuterClass.OfflineMode
 import kopuz.v1.KopuzOuterClass.OfflineQuality
@@ -88,6 +90,7 @@ import kopuz.v1.KopuzOuterClass.SettingKey
 import kopuz.v1.KopuzOuterClass.SettingLock
 import kopuz.v1.KopuzOuterClass.StreamQuality
 import kopuz.v1.KopuzOuterClass.StringList
+import kotlinx.coroutines.launch
 import moe.kopuz.kopuz.compose.I18n
 import moe.kopuz.kopuz.compose.KopuzViewModel
 
@@ -663,6 +666,11 @@ internal fun OfflinePage(viewModel: KopuzViewModel, padding: PaddingValues, onBa
                     lock?.let(::lockText) ?: urls.joinToString("\n").ifBlank { t("connectivity_check_urls_description") },
                     enabled = lock == null,
                 ) { editing = true }
+                entry(
+                    t("proxy_url"),
+                    proxyLock?.let(::lockText) ?: config.proxyUrl.ifBlank { t("proxy_url_description") },
+                    enabled = proxyLock == null,
+                ) { editingProxy = true }
             }
         }
     })
@@ -680,6 +688,60 @@ internal fun OfflinePage(viewModel: KopuzViewModel, padding: PaddingValues, onBa
                 }) { Text(t("save")) }
             },
             dismissButton = { TextButton(onClick = { editing = false }) { Text(t("cancel")) } },
+        )
+    }
+    if (editingProxy) {
+        val scope = rememberCoroutineScope()
+        var text by remember { mutableStateOf(view?.config?.proxyUrl.orEmpty()) }
+        var saving by remember { mutableStateOf(false) }
+        var error by remember { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { if (!saving) editingProxy = false },
+            title = { Text(t("proxy_url")) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(t("proxy_url_description"), style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(
+                        text,
+                        { text = it; error = null },
+                        placeholder = { Text("socks5h://127.0.0.1:1080") },
+                        singleLine = true,
+                        isError = error != null,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    error?.let {
+                        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !saving,
+                    onClick = {
+                        val value = text.trim()
+                        scope.launch {
+                            saving = true
+                            error = null
+                            viewModel.submitConfigEdit(ConfigEdit.newBuilder().setProxyUrl(value).build())
+                                .onSuccess { outcome ->
+                                    when (outcome.outcomeCase) {
+                                        EditOutcome.OutcomeCase.APPLIED -> editingProxy = false
+                                        EditOutcome.OutcomeCase.INVALID -> error = outcome.invalid.reason.ifBlank { t("invalid_server_url") }
+                                        EditOutcome.OutcomeCase.LOCKED -> error = proxyLock?.let(::lockText) ?: t("downloader_status_failed")
+                                        else -> error = t("downloader_status_failed")
+                                    }
+                                }
+                                .onFailure { err ->
+                                    error = err.message ?: t("downloader_status_failed")
+                                }
+                            saving = false
+                        }
+                    },
+                ) { Text(t("save")) }
+            },
+            dismissButton = {
+                TextButton(enabled = !saving, onClick = { editingProxy = false }) { Text(t("cancel")) }
+            },
         )
     }
 }

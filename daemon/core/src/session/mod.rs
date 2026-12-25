@@ -2242,6 +2242,9 @@ impl Session {
                     self.player
                         .set_output_device(settings.playback.output_device.clone());
                 }
+                SettingKey::System(config::SystemKey::ProxyUrl) => {
+                    utils::http::set_proxy(Some(&settings.system.proxy_url));
+                }
                 SettingKey::Playback(PlaybackKey::ExclusiveOutput) => self
                     .player
                     .set_exclusive_output(settings.playback.exclusive_output),

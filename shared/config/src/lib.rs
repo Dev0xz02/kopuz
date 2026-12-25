@@ -1305,6 +1305,10 @@ pub struct System {
     #[serde(default = "default_connectivity_check_urls")]
     #[garde(inner(custom(http_url)))]
     pub connectivity_check_urls: Vec<String>,
+    /// Optional SOCKS5 proxy URL (`socks5://` or `socks5h://`, with optional `user:pass@`); empty disables proxying. Local and LAN addresses bypass it.
+    #[serde(default)]
+    #[garde(custom(proxy_endpoint_url))]
+    pub proxy_url: String,
     /// Desktop-only: an `<ip>:<port>` the app's daemon also serves the API on, for `kopuzctl --address` and other clients; empty serves the local socket alone. Read at startup, so a change needs a restart.
     #[serde(default)]
     #[garde(custom(valid_listen_address))]
@@ -1323,6 +1327,7 @@ impl Default for System {
     fn default() -> Self {
         Self {
             tracing_enabled: false,
+            proxy_url: String::new(),
             auto_check_updates: default_auto_check_updates(),
             minimize_to_tray: false,
             connectivity_check_urls: default_connectivity_check_urls(),
@@ -1357,6 +1362,30 @@ impl System {
             url
         }
     }
+}
+
+fn proxy_endpoint_url(value: &str, _: &()) -> garde::Result {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return Ok(());
+    }
+    let parsed = url::Url::parse(trimmed)
+        .map_err(|_| garde::Error::new("not a valid socks5:// or socks5h:// URL"))?;
+    match parsed.scheme() {
+        "socks5" | "socks5h" => {}
+        _ => {
+            return Err(garde::Error::new(
+                "proxy URL must use socks5:// or socks5h://",
+            ));
+        }
+    }
+    if parsed.host_str().is_none() {
+        return Err(garde::Error::new("proxy URL must include a host"));
+    }
+    if parsed.port().is_none() {
+        return Err(garde::Error::new("proxy URL must include a port"));
+    }
+    Ok(())
 }
 
 fn valid_listen_address(value: &str, _: &()) -> garde::Result {

@@ -1623,3 +1623,7 @@ log_collection_prompt_title = Tanılama günlükleriyle Kopuz'u geliştirmeye ya
 log_collection_prompt_body = Kopuz, hataları tespit etmeye yardımcı olmak için son uyarı ve hata günlüklerini ile çökme raporlarını HTTPS üzerinden isteğe bağlı olarak gönderebilir. Bu özellik varsayılan olarak kapalıdır ve kimlik bilgileri, belirteçler, e-postalar, kullanıcı dizini yolları ve özel yerel ağ IP adresleri cihazınızdan çıkmadan önce otomatik olarak sansürlenir. Bunu Ayarlar'dan istediğiniz zaman değiştirebilirsiniz.
 log_collection_enable = Günlük toplamayı etkinleştir
 log_collection_keep_disabled = Kapalı kalsın
+
+network = Network
+proxy_url = SOCKS5 proxy
+proxy_url_description = Outbound SOCKS5 proxy (socks5:// or socks5h://host:port; leave empty for direct). Local and LAN addresses bypass it.

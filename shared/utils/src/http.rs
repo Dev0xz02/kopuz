@@ -2,10 +2,97 @@
 #![allow(clippy::disallowed_methods)]
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, RwLock};
 
 static OFFLINE: AtomicBool = AtomicBool::new(false);
+static PROXY_URL: RwLock<Option<String>> = RwLock::new(None);
+static PROXY_GEN: AtomicU64 = AtomicU64::new(0);
+
+pub fn set_proxy(url: Option<&str>) {
+    let next = url
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(ToOwned::to_owned);
+    let mut held = PROXY_URL
+        .write()
+        .unwrap_or_else(|poison| poison.into_inner());
+    if *held != next {
+        *held = next;
+        PROXY_GEN.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+pub fn proxy_url() -> Option<String> {
+    PROXY_URL
+        .read()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .clone()
+}
+
+pub fn proxy_generation() -> u64 {
+    PROXY_GEN.load(Ordering::SeqCst)
+}
+
+fn parsed_proxy() -> Option<reqwest::Url> {
+    let raw = proxy_url()?;
+    match reqwest::Url::parse(&raw) {
+        Ok(url) if matches!(url.scheme(), "socks5" | "socks5h") && url.host_str().is_some() => {
+            Some(url)
+        }
+        Ok(_) => {
+            tracing::warn!("ignoring unsupported proxy scheme in config");
+            None
+        }
+        Err(error) => {
+            tracing::warn!(%error, "ignoring unparseable proxy URL in config");
+            None
+        }
+    }
+}
+
+fn select_proxy_url(
+    proxy: &reqwest::Url,
+    target: &reqwest::Url,
+    respect_offline: bool,
+) -> Option<reqwest::Url> {
+    if target.host_str().is_some_and(local_host) {
+        return None;
+    }
+    // Returning None in offline mode lets OfflineGate/GuardedGate reject DNS lookups
+    // even when socks5h:// would otherwise delegate resolution to the proxy.
+    if respect_offline && offline() {
+        return None;
+    }
+    Some(proxy.clone())
+}
+
+fn build_proxy(respect_offline: bool) -> Option<reqwest::Proxy> {
+    let proxy = parsed_proxy()?;
+    Some(reqwest::Proxy::custom(move |target| {
+        select_proxy_url(&proxy, target, respect_offline)
+    }))
+}
+
+fn with_proxy(
+    mut builder: reqwest::ClientBuilder,
+    respect_offline: bool,
+) -> reqwest::ClientBuilder {
+    if let Some(proxy) = build_proxy(respect_offline) {
+        builder = builder.proxy(proxy);
+    }
+    builder
+}
+
+fn with_blocking_proxy(
+    mut builder: reqwest::blocking::ClientBuilder,
+    respect_offline: bool,
+) -> reqwest::blocking::ClientBuilder {
+    if let Some(proxy) = build_proxy(respect_offline) {
+        builder = builder.proxy(proxy);
+    }
+    builder
+}
 
 /// Offline mode: every client built here stops reaching past this machine and its network.
 pub fn set_offline(on: bool) {
@@ -28,18 +115,22 @@ const MAX_RESPONSE_HEADER_BYTES: u32 = 256 * 1024;
 const MAX_IDLE_PER_HOST: usize = 16;
 const IDLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
-/// A client builder on rustls, kept off the internet in offline mode.
-pub fn builder() -> reqwest::ClientBuilder {
-    internet_builder().dns_resolver(Arc::new(OfflineGate))
-}
-
-/// A client builder on rustls that reaches the internet in offline mode too, for the connectivity checks that tell when it is back.
-pub fn internet_builder() -> reqwest::ClientBuilder {
+fn raw_internet_builder() -> reqwest::ClientBuilder {
     reqwest::Client::builder()
         .tls_backend_rustls()
         .http2_max_header_list_size(MAX_RESPONSE_HEADER_BYTES)
         .pool_max_idle_per_host(MAX_IDLE_PER_HOST)
         .pool_idle_timeout(IDLE_TIMEOUT)
+}
+
+/// A client builder on rustls, kept off the internet in offline mode.
+pub fn builder() -> reqwest::ClientBuilder {
+    with_proxy(raw_internet_builder(), true).dns_resolver(Arc::new(OfflineGate))
+}
+
+/// A client builder on rustls that reaches the internet in offline mode too, for the connectivity checks that tell when it is back.
+pub fn internet_builder() -> reqwest::ClientBuilder {
+    with_proxy(raw_internet_builder(), false)
 }
 
 /// A rustls client with reqwest's defaults; panics where `reqwest::Client::new` would.
@@ -50,7 +141,46 @@ pub fn client() -> reqwest::Client {
     }
 }
 
-fn internet_blocking_builder() -> reqwest::blocking::ClientBuilder {
+/// A cached [`reqwest::Client`] that rebuilds automatically when [`set_proxy`] changes the active proxy.
+pub struct CachedClient {
+    build: fn() -> reqwest::Client,
+    inner: RwLock<(u64, reqwest::Client)>,
+}
+
+impl CachedClient {
+    pub fn new(build: fn() -> reqwest::Client) -> Self {
+        let generation = proxy_generation();
+        Self {
+            build,
+            inner: RwLock::new((generation, build())),
+        }
+    }
+
+    pub fn get(&self) -> reqwest::Client {
+        let current = proxy_generation();
+        {
+            let guard = self
+                .inner
+                .read()
+                .unwrap_or_else(|poison| poison.into_inner());
+            if guard.0 == current {
+                return guard.1.clone();
+            }
+        }
+        let mut guard = self
+            .inner
+            .write()
+            .unwrap_or_else(|poison| poison.into_inner());
+        let current = proxy_generation();
+        if guard.0 != current {
+            guard.1 = (self.build)();
+            guard.0 = current;
+        }
+        guard.1.clone()
+    }
+}
+
+fn raw_internet_blocking_builder() -> reqwest::blocking::ClientBuilder {
     reqwest::blocking::Client::builder()
         .tls_backend_rustls()
         .http2_max_header_list_size(MAX_RESPONSE_HEADER_BYTES)
@@ -60,18 +190,21 @@ fn internet_blocking_builder() -> reqwest::blocking::ClientBuilder {
 
 /// A blocking client builder on rustls.
 pub fn blocking_builder() -> reqwest::blocking::ClientBuilder {
-    internet_blocking_builder().dns_resolver(Arc::new(OfflineGate))
+    with_blocking_proxy(raw_internet_blocking_builder(), true).dns_resolver(Arc::new(OfflineGate))
 }
 
 /// A client builder on the platform's TLS (OpenSSL on Linux), for servers that reset rustls's handshake.
 #[cfg(not(target_os = "android"))]
 pub fn native_tls_builder() -> reqwest::ClientBuilder {
-    reqwest::Client::builder()
-        .tls_backend_native()
-        .http2_max_header_list_size(MAX_RESPONSE_HEADER_BYTES)
-        .pool_max_idle_per_host(MAX_IDLE_PER_HOST)
-        .pool_idle_timeout(IDLE_TIMEOUT)
-        .dns_resolver(Arc::new(OfflineGate))
+    with_proxy(
+        reqwest::Client::builder()
+            .tls_backend_native()
+            .http2_max_header_list_size(MAX_RESPONSE_HEADER_BYTES)
+            .pool_max_idle_per_host(MAX_IDLE_PER_HOST)
+            .pool_idle_timeout(IDLE_TIMEOUT),
+        true,
+    )
+    .dns_resolver(Arc::new(OfflineGate))
 }
 
 /// The hosts a URL someone else named may lead to. The daemon fetches a
@@ -111,22 +244,19 @@ fn local_or_unspecified(ip: IpAddr) -> bool {
         || local_ip(ip)
 }
 
-/// [`builder`], or with `guard` one whose every redirect and every name it
-/// looks up is held to that plugin's reach.
 pub fn guarded_builder(guard: Option<Guard>) -> reqwest::ClientBuilder {
     match guard {
         None => builder(),
-        Some(guard) => internet_builder()
+        Some(guard) => with_proxy(raw_internet_builder(), true)
             .dns_resolver(Arc::new(GuardedGate(Arc::clone(&guard))))
             .redirect(held_to(guard)),
     }
 }
 
-/// [`blocking_builder`], held to `guard` as [`guarded_builder`] is.
 pub fn guarded_blocking_builder(guard: Option<Guard>) -> reqwest::blocking::ClientBuilder {
     match guard {
         None => blocking_builder(),
-        Some(guard) => internet_blocking_builder()
+        Some(guard) => with_blocking_proxy(raw_internet_blocking_builder(), true)
             .dns_resolver(Arc::new(GuardedGate(Arc::clone(&guard))))
             .redirect(held_to(guard)),
     }

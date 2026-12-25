@@ -10,12 +10,11 @@ use sha1::{Digest, Sha1};
 
 use super::clients::{ORIGIN_YOUTUBE_MUSIC, YouTubeClient};
 
-/// Shared HTTP client for all InnerTube + keepalive calls. Keeps the
-/// TLS session and connection pool warm across the dozens of
-/// /youtubei/v1 hits a typical library sync makes.
-pub fn http_client() -> &'static reqwest::Client {
-    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
-    CLIENT.get_or_init(utils::http::client)
+pub fn http_client() -> reqwest::Client {
+    static CLIENT: OnceLock<utils::http::CachedClient> = OnceLock::new();
+    CLIENT
+        .get_or_init(|| utils::http::CachedClient::new(utils::http::client))
+        .get()
 }
 
 /// Builds the `Authorization` header a browser sends: a

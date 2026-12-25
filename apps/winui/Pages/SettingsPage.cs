@@ -1547,6 +1547,18 @@ public sealed partial class SettingsPage : KopuzPage
         Card("\uE701", "Connectivity check URLs", "Comma-separated addresses kopuzd checks to detect online status.",
             new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { checkUrls, saveCheckUrls } }, SettingKey.ConnectivityCheckUrls);
 
+        var proxyBox = new TextBox
+        {
+            Width = 260,
+            Text = config.HasProxyUrl ? config.ProxyUrl : "",
+            PlaceholderText = "socks5h://127.0.0.1:1080",
+        };
+        var saveProxy = new Button { Content = WireText.T("Save") };
+        saveProxy.Click += (_, _) => Apply(new ConfigEdit { ProxyUrl = proxyBox.Text.Trim() });
+        Card("\uE774", WireText.Key("proxy_url"), WireText.Key("proxy_url_description"),
+            new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { proxyBox, saveProxy } },
+            SettingKey.ProxyUrl);
+
         Header("Troubleshooting");
         var logCollection = new ToggleSwitch
         {

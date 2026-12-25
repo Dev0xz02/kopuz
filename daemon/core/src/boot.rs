@@ -124,6 +124,7 @@ pub async fn assemble(args: &CoreArgs) -> Result<Core, Box<dyn std::error::Error
     server::plugins::init(Some(plugin_dir), read_only).await;
     let settings_path = config::store::settings_path_for(data_dir);
     let settings = crate::config_service::load_settings(&settings_path)?;
+    utils::http::set_proxy(Some(&settings.system.proxy_url));
     let sources = Arc::new(crate::sources::load(&database).await?);
     let credentials = crate::CredentialStore::load(&database).await?;
     let cache =

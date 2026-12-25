@@ -427,16 +427,20 @@ where
 
 /// Any probe failure other than 403/410 passes; the range source rechecks the tail on open.
 async fn is_gated(info: &YtStreamInfo) -> bool {
-    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    static CLIENT: OnceLock<utils::http::CachedClient> = OnceLock::new();
     let Some(last) = info.content_length.and_then(|len| len.checked_sub(1)) else {
         return false;
     };
-    let client = CLIENT.get_or_init(|| {
-        utils::http::builder()
-            .timeout(GATE_PROBE_TIMEOUT)
-            .build()
-            .unwrap_or_default()
-    });
+    let client = CLIENT
+        .get_or_init(|| {
+            utils::http::CachedClient::new(|| {
+                utils::http::builder()
+                    .timeout(GATE_PROBE_TIMEOUT)
+                    .build()
+                    .unwrap_or_else(|_| utils::http::client())
+            })
+        })
+        .get();
     let started = Instant::now();
     let response = client
         .get(&info.url)

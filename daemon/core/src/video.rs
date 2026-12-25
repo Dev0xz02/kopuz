@@ -22,7 +22,7 @@ const FETCH_TIMEOUT: Duration = Duration::from_secs(15);
 pub struct VideoService {
     db: db::Db,
     session: SessionHandle,
-    http: &'static reqwest::Client,
+    http: reqwest::Client,
     streams: Mutex<HashMap<String, (VideoStream, Instant)>>,
 }
 

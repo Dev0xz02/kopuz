@@ -336,23 +336,24 @@ impl Drop for RangeStreamSource {
     }
 }
 
-/// One pooled client per user-agent string, shared by every source for the
-/// life of the process. A fresh client per track meant a fresh connection pool
-/// per track: every song opened with a full TCP + TLS handshake (on Android
-/// that includes the platform-verifier JNI round-trip), which is most of the
-/// "takes forever to start" on high-RTT phone links. Keep-alive across tracks
-/// makes each chunk a single pipelined request on a warm connection.
 fn shared_client(ua: &str) -> IoResult<reqwest::blocking::Client> {
     use std::collections::HashMap;
     use std::sync::OnceLock;
-    static CLIENTS: OnceLock<Mutex<HashMap<String, reqwest::blocking::Client>>> = OnceLock::new();
-    let clients = CLIENTS.get_or_init(|| Mutex::new(HashMap::new()));
+    static CLIENTS: OnceLock<Mutex<(u64, HashMap<String, reqwest::blocking::Client>)>> =
+        OnceLock::new();
+    let clients =
+        CLIENTS.get_or_init(|| Mutex::new((utils::http::proxy_generation(), HashMap::new())));
     let mut clients = clients.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(client) = clients.get(ua) {
+    let generation = utils::http::proxy_generation();
+    if clients.0 != generation {
+        clients.1.clear();
+        clients.0 = generation;
+    }
+    if let Some(client) = clients.1.get(ua) {
         return Ok(client.clone());
     }
     let client = configured(utils::http::blocking_builder(), ua)?;
-    clients.insert(ua.to_string(), client.clone());
+    clients.1.insert(ua.to_string(), client.clone());
     Ok(client)
 }
 

@@ -397,6 +397,7 @@ pub fn config_to_proto(value: &config::Settings) -> Config {
             .collect(),
         theme: ui.theme.clone(),
         live_theme_path: ui.live_theme_path.clone(),
+        proxy_url: Some(system.proxy_url.clone()),
         language: ui.language.clone(),
         reduce_animations: ui.reduce_animations,
         fullscreen_use_player_bar: ui.fullscreen_use_player_bar,
@@ -589,6 +590,7 @@ pub fn config_from_proto(value: &Config) -> config::Settings {
                 .log_collection_url
                 .clone()
                 .unwrap_or_else(|| config::DEFAULT_LOG_COLLECTION_URL.to_string()),
+            proxy_url: value.proxy_url.clone().unwrap_or_default(),
         },
     }
 }

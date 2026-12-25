@@ -18,11 +18,11 @@ const API: &str = "https://api.spotify.com/v1";
 /// Web API page cap; 50 is the max for most list endpoints.
 const PAGE: u32 = 50;
 
-/// Shared client — keeps one TLS pool warm across the many library-sync and
-/// playback calls (fewer connections = less chance of tripping the rate limit).
-fn client() -> &'static reqwest::Client {
-    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
-    CLIENT.get_or_init(utils::http::client)
+fn client() -> reqwest::Client {
+    static CLIENT: std::sync::OnceLock<utils::http::CachedClient> = std::sync::OnceLock::new();
+    CLIENT
+        .get_or_init(|| utils::http::CachedClient::new(utils::http::client))
+        .get()
 }
 
 /// Seconds to wait after a 429, from the `Retry-After` header (clamped so a

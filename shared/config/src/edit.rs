@@ -155,6 +155,7 @@ pub enum HubEdit {
 #[strum_discriminants(strum(serialize_all = "snake_case"))]
 pub enum SystemEdit {
     TracingEnabled(bool),
+    ProxyUrl(String),
     AutoCheckUpdates(bool),
     MinimizeToTray(bool),
     ConnectivityCheckUrls(Vec<String>),
@@ -525,6 +526,7 @@ impl System {
         match edit {
             SystemEdit::TracingEnabled(value) => self.tracing_enabled = value,
             SystemEdit::AutoCheckUpdates(value) => self.auto_check_updates = value,
+            SystemEdit::ProxyUrl(value) => self.proxy_url = value,
             SystemEdit::MinimizeToTray(value) => self.minimize_to_tray = value,
             SystemEdit::ConnectivityCheckUrls(value) => self.connectivity_check_urls = value,
             SystemEdit::ListenAddress(value) => self.listen_address = value,
@@ -647,6 +649,7 @@ pub fn edit_samples() -> Vec<SettingsEdit> {
         SettingsEdit::Hub(HubEdit::HubRemoteControlEnabled(false)),
         SettingsEdit::Hub(HubEdit::HubPublicRemoteControlEnabled(true)),
         SettingsEdit::System(SystemEdit::TracingEnabled(true)),
+        SettingsEdit::System(SystemEdit::ProxyUrl("socks5h://127.0.0.1:1080".into())),
         SettingsEdit::System(SystemEdit::AutoCheckUpdates(false)),
         SettingsEdit::System(SystemEdit::MinimizeToTray(true)),
         SettingsEdit::System(SystemEdit::ConnectivityCheckUrls(vec![

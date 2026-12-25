@@ -95,6 +95,7 @@ pub fn setting_key_to_proto(value: config::SettingKey) -> SettingKey {
         K::System(key) => match key {
             SystemKey::TracingEnabled => SettingKey::TracingEnabled,
             SystemKey::AutoCheckUpdates => SettingKey::AutoCheckUpdates,
+            SystemKey::ProxyUrl => SettingKey::ProxyUrl,
             SystemKey::MinimizeToTray => SettingKey::MinimizeToTray,
             SystemKey::ConnectivityCheckUrls => SettingKey::ConnectivityCheckUrls,
             SystemKey::ListenAddress => SettingKey::ListenAddress,
@@ -176,6 +177,7 @@ pub fn setting_key_from_proto(value: i32) -> Option<config::SettingKey> {
         SettingKey::HubPublicRemoteControlEnabled => K::Hub(HubKey::HubPublicRemoteControlEnabled),
         SettingKey::TracingEnabled => K::System(SystemKey::TracingEnabled),
         SettingKey::AutoCheckUpdates => K::System(SystemKey::AutoCheckUpdates),
+        SettingKey::ProxyUrl => K::System(SystemKey::ProxyUrl),
         SettingKey::MinimizeToTray => K::System(SystemKey::MinimizeToTray),
         SettingKey::ConnectivityCheckUrls => K::System(SystemKey::ConnectivityCheckUrls),
         SettingKey::ListenAddress => K::System(SystemKey::ListenAddress),
@@ -305,6 +307,7 @@ pub fn config_edit_to_proto(value: &config::SettingsEdit) -> ConfigEdit {
         Se::System(edit) => match edit {
             Sy::TracingEnabled(value) => Edit::TracingEnabled(value),
             Sy::AutoCheckUpdates(value) => Edit::AutoCheckUpdates(value),
+            Sy::ProxyUrl(value) => Edit::ProxyUrl(value),
             Sy::MinimizeToTray(value) => Edit::MinimizeToTray(value),
             Sy::ConnectivityCheckUrls(values) => Edit::ConnectivityCheckUrls(StringList { values }),
             Sy::ListenAddress(value) => Edit::ListenAddress(value),
@@ -346,6 +349,7 @@ pub fn config_edit_from_proto(value: &ConfigEdit) -> Option<config::SettingsEdit
             Se::Playback(Pb::StreamQuality(stream_quality_from_proto(value)))
         }
         Edit::AutoplayRadio(value) => Se::Playback(Pb::AutoplayRadio(value)),
+        Edit::ProxyUrl(value) => Se::System(Sy::ProxyUrl(value)),
         Edit::SkipExplicit(value) => Se::Playback(Pb::SkipExplicit(value)),
         Edit::PauseWatchHistory(value) => Se::Playback(Pb::PauseWatchHistory(value)),
         Edit::SmartCrossfade(value) => Se::Playback(Pb::SmartCrossfade(value)),

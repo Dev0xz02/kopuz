@@ -1634,3 +1634,7 @@ log_collection_prompt_title = Help improve Kopuz with diagnostic logs?
 log_collection_prompt_body = Kopuz can optionally send recent warning and error logs plus crash reports over HTTPS to help diagnose bugs. This is off by default, and credentials, tokens, emails, home-directory paths, and private LAN IPs are automatically redacted before anything leaves your device. You can change this anytime in Settings.
 log_collection_enable = Enable log collection
 log_collection_keep_disabled = Keep disabled
+
+network = Network
+proxy_url = SOCKS5 proxy
+proxy_url_description = Outbound SOCKS5 proxy (socks5:// or socks5h://host:port; leave empty for direct). Local and LAN addresses bypass it.
