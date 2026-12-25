@@ -616,6 +616,8 @@ internal fun OfflinePage(viewModel: KopuzViewModel, padding: PaddingValues, onBa
     val capabilities by viewModel.capabilities.collectAsStateWithLifecycle()
     val view by viewModel.config.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf(false) }
+    var editingProxy by remember { mutableStateOf(false) }
+    val proxyLock = view?.lock(SettingKey.SETTING_KEY_PROXY_URL)
     SettingsSubPage(t("offline_mode"), padding, onBack, viewModel = viewModel, content = { locks, config ->
         item {
             SettingsGroup {
